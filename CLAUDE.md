@@ -75,6 +75,15 @@ No test harness. Verification is manual: run the daemon, perform the trigger, co
 
 **Trigger prefixes:**
 - `mouse:` — `left+right`, `left+rightx2`, `left+rightx3`, `double-right`, `double-right-sel`, `triple-right`, `quad-right`, `single-wheel`, `double-wheel`, `triple-wheel`, `right-scroll-down`, `right-scroll-up`, `shift-scroll-down`, `shift-scroll-up`, `ctrl-shift-scroll-down`, `ctrl-shift-scroll-up`, `alt-scroll-down`, `alt-scroll-up`. Adding a new gesture requires changes in four places — see Gotchas.
+- `touchpad:` — Precision Touchpad (PTP) multi-finger gestures received via Raw Input (`WM_INPUT` on Digitizer Usage Page `0x0D`, Usage `0x05`). Includes 39 recognized gestures:
+  - 3-finger slides: `3f-slide-up`, `3f-slide-down`, `3f-slide-left`, `3f-slide-right`
+  - 4-finger slides: `4f-slide-up`, `4f-slide-down`, `4f-slide-left`, `4f-slide-right`
+  - Multi-taps: `3f-tap`, `3f-double-tap`, `3f-triple-tap`, `4f-tap`, `4f-double-tap`, `4f-triple-tap`, `5f-tap`
+  - Stationary holds (>400ms): `2f-hold`, `3f-hold`, `4f-hold`
+  - Rotations (CW/CCW): `2f-rotate-cw`, `2f-rotate-ccw`, `3f-rotate-cw`, `3f-rotate-ccw`, `4f-rotate-cw`, `4f-rotate-ccw`
+  - Edge slides: `edge-left-up`, `edge-left-down`, `edge-right-up`, `edge-right-down`, `edge-top-left`, `edge-top-right`, `edge-bottom-left`, `edge-bottom-right`
+  - Corner taps: `corner-top-left`, `corner-top-right`, `corner-bottom-left`, `corner-bottom-right`
+  - Pinches: `2f-pinch-in`, `2f-pinch-out`, `5f-pinch-in`
 - `key:` — any `Mod(+Mod…)+Key(+Key…)` combo. Modifiers: `Ctrl`, `Shift`, `Alt`, `Win`. Non-modifier keys: A-Z, 0-9, F1-F12, and named keys in `ConfigLoader`'s VK map. Single-letter global `Ctrl` triggers (e.g. `Ctrl+C`) are blocked by the UI to prevent hijacking standard shortcuts.
 - `launch:<processName>` / `exit:<processName>` — fires when the named process starts or exits. Detected by a background `System.Threading.Timer` polling `Process.GetProcesses()` every ~1.5 s and diffing against the previous snapshot (no WMI — that needs elevation). App-scope (`apps`) doesn't apply; the UI's "APP TRIGGERS" section has no scope picker for these rows.
 - `app-focus:<processName>` / `app-blur:<processName>` — fires when the named process gains or loses foreground focus. Same polling mechanism as `launch:`/`exit:`.
@@ -126,6 +135,22 @@ Two parallel timer-thread + generation-counter state machines live in `MouseCall
 - **Middle-button (wheel-click) machine** — mirror of the right machine with its own generation counter (`wGeneration`), state (`wheelHeld`, `wheelPending`, `wheelClickCount`), and reinjection counters (`reinjWheelDown`/`reinjWheelUp`). Fires `BDoubleWheel` / `BTripleWheel` on 2×/3×; a single middle-click is reinjected.
 
 Each gesture maps to a single `Binding` field on the `ShortcutHook` class (`BLeftRight`, `BDoubleRight`, `BTripleRight`, `BQuadRight`, `BRightScrollDown`, `BRightScrollUp`, `BDoubleWheel`, `BTripleWheel`), populated by `LoadBindings` from matching `mouse:` bindings. When a detector fires, `ExecuteBinding` dispatches either `FireOutput` (keyboard chord) or a background-thread `Process.Start` (`open:` path).
+
+### Touchpad gesture detection (PTP via Raw Input)
+
+Standard Windows low-level mouse hooks (`WH_MOUSE_LL`) cannot access individual contact points or multi-touch telemetry on precision touchpads.
+ShortcutHook uses a dedicated `TouchpadReceiver` and `TouchpadGestureRecognizer`:
+- `TouchpadReceiver` creates a Win32 message-only window (`HWND_MESSAGE`) on the daemon's message loop thread and registers for Raw Input (`RegisterRawInputDevices`) under Usage Page `0x0D` (Digitizer) and Usage `0x05` (Touch Pad) with `RIDEV_INPUTSINK`.
+- Multi-contact frames are parsed from `WM_INPUT` messages using `hid.dll` APIs (`HidP_GetCaps`, `HidP_GetValueCaps`, `HidP_GetUsageValue`, `HidP_GetUsages`) and contact telemetry is normalized to coordinates `[0.0, 1.0]`.
+- `TouchpadGestureRecognizer` processes contacts through a dedicated state machine:
+  - 3-finger & 4-finger directional slides (`SLIDE_THRESHOLD = 0.10`).
+  - Multi-taps (single, double, triple for 3f/4f, single for 5f) debounced within a 280 ms window.
+  - Rotations (CW & CCW) across 2, 3, or 4 fingers based on angular displacement (>0.55 rad).
+  - Stationary holds (>400 ms with centroid displacement <0.045 jitter threshold).
+  - Edge slides along left, right, top, bottom boundaries (e.g. for volume or brightness adjustments).
+  - Corner taps in the 4 touchpad corners.
+  - Pinches (pinch-in / pinch-out).
+- When a gesture is recognized, `HookEngine.OnTouchpadGesture` executes matching `touchpad:<gesture>` bindings (supporting global and app-specific scopes).
 
 ### Keyboard matcher
 
