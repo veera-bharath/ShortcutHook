@@ -931,6 +931,78 @@ public class MouseTriggerGroupViewModel : ViewModelBase
     }
 }
 
+public class TouchpadGestureGroupViewModel : ViewModelBase
+{
+    public string Gesture { get; }
+    public string Label { get; }
+    public ObservableCollection<RowViewModel> Variants { get; } = new();
+
+    public ICommand AddVariantCommand { get; }
+
+    private readonly Action _markDirty;
+    private readonly List<AppEntry> _allApps;
+    private readonly ObservableCollection<ProfileViewModel> _profiles;
+    private readonly Action<ChainedActionViewModel> _recordAction;
+
+    public string NoteLabel
+    {
+        get => Variants.Count > 0 ? Variants[0].NoteLabel : "";
+        set
+        {
+            if (Variants.Count > 0 && Variants[0].NoteLabel != value)
+            {
+                Variants[0].NoteLabel = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public TouchpadGestureGroupViewModel(TouchpadGestureDef def, Action markDirty, List<AppEntry> allApps,
+                                         ObservableCollection<ProfileViewModel> profiles, Action<ChainedActionViewModel> recordAction)
+    {
+        Gesture = def.Gesture;
+        Label = def.Label;
+        _markDirty = markDirty;
+        _allApps = allApps;
+        _profiles = profiles;
+        _recordAction = recordAction;
+
+        Variants.CollectionChanged += (s, e) =>
+        {
+            if (Variants.Count > 0)
+            {
+                Variants[0].PropertyChanged -= OnFirstVariantPropertyChanged;
+                Variants[0].PropertyChanged += OnFirstVariantPropertyChanged;
+            }
+            OnPropertyChanged(nameof(NoteLabel));
+        };
+
+        AddVariantCommand = new RelayCommand(() =>
+        {
+            var row = new RowViewModel(_markDirty, _allApps, _profiles, _recordAction, DeleteVariant,
+                                       isMouseTrigger: false, Gesture, hasAppScope: true, MainWindowViewModel.BuildActionsForGesture(def));
+            row.InitializeChain(new List<string> { "" }, null, 0);
+            row.InitializeAppScope(isGlobal: false, new List<string>(), new List<string>());
+            Variants.Add(row);
+            _markDirty();
+        });
+    }
+
+    private void OnFirstVariantPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(RowViewModel.NoteLabel))
+        {
+            OnPropertyChanged(nameof(NoteLabel));
+        }
+    }
+
+    public void DeleteVariant(RowViewModel row)
+    {
+        Variants.Remove(row);
+        _markDirty();
+    }
+}
+
 public class KbdTriggerCardViewModel : ViewModelBase
 {
     private string _trigger = "";

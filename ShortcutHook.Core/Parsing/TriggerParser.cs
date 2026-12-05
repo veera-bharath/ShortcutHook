@@ -23,6 +23,36 @@ public static class TriggerParser
         "single-wheel", "double-wheel", "triple-wheel"
     };
 
+    public static readonly string[] ValidTouchpadGestures = {
+        // Multi-Finger Swipes & Slides
+        "3f-slide-up", "3f-slide-down", "3f-slide-left", "3f-slide-right",
+        "4f-slide-up", "4f-slide-down", "4f-slide-left", "4f-slide-right",
+
+        // Multi-Finger Taps
+        "3f-tap", "3f-double-tap", "3f-triple-tap",
+        "4f-tap", "4f-double-tap", "4f-triple-tap",
+
+        // Rotational Gestures
+        "2f-rotate-cw", "2f-rotate-ccw",
+        "3f-rotate-cw", "3f-rotate-ccw",
+        "4f-rotate-cw", "4f-rotate-ccw",
+
+        // Stationary Multi-Finger Holds
+        "2f-hold", "3f-hold", "4f-hold",
+
+        // Edge Slide Zones
+        "edge-left-up", "edge-left-down",
+        "edge-right-up", "edge-right-down",
+        "edge-top-left", "edge-top-right",
+        "edge-bottom-left", "edge-bottom-right",
+
+        // Corner Taps & Pinches
+        "corner-top-left", "corner-top-right",
+        "corner-bottom-left", "corner-bottom-right",
+        "2f-pinch-in", "2f-pinch-out",
+        "5f-pinch-in", "5f-tap"
+    };
+
     public static ParsedKey ParseKeyTrigger(string combo)
     {
         var p = new ParsedKey();
@@ -52,6 +82,12 @@ public static class TriggerParser
             if (!ValidGestures.Contains(g)) throw new ArgumentException($"Unknown mouse gesture '{g}'");
             return "mouse:" + g;
         }
+        if (t.StartsWith("touchpad:", StringComparison.Ordinal))
+        {
+            var g = t.Substring(9).Trim().ToLowerInvariant();
+            if (!ValidTouchpadGestures.Contains(g)) throw new ArgumentException($"Unknown touchpad gesture '{g}'");
+            return "touchpad:" + g;
+        }
         if (t.StartsWith("key:", StringComparison.Ordinal))
         {
             var p = ParseKeyTrigger(t.Substring(4));
@@ -78,7 +114,7 @@ public static class TriggerParser
             if (apps.Length == 0) throw new ArgumentException("App name cannot be empty");
             return prefix + string.Join(",", apps);
         }
-        throw new ArgumentException("Trigger must start with 'mouse:', 'key:', 'launch:', 'exit:', 'focus:', or 'blur:'");
+        throw new ArgumentException("Trigger must start with 'mouse:', 'touchpad:', 'key:', 'launch:', 'exit:', 'focus:', or 'blur:'");
     }
 
     public static bool IsKeyPrefixOf(ParsedKey a, ParsedKey b)

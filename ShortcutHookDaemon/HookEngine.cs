@@ -302,8 +302,9 @@ public class ShortcutHook {
     }
 
     public class Binding {
-        public string      Kind;          // "mouse" | "key" | "launch" | "exit" | "focus" | "blur"
+        public string      Kind;          // "mouse" | "touchpad" | "key" | "launch" | "exit" | "focus" | "blur"
         public string      MouseGesture;
+        public string      TouchpadGesture;
         public int         Mods;
         public byte[]      Keys;
         public string      Signature;
@@ -319,6 +320,8 @@ public class ShortcutHook {
 
     public static List<Binding> MouseBindings = new List<Binding>();
     public static List<Binding> KeyBindings   = new List<Binding>();
+    public static List<Binding> TouchpadBindingsList = new List<Binding>();
+    public static Dictionary<string, List<Binding>> TouchpadBindings = new Dictionary<string, List<Binding>>(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<Binding, int> ScrollDebounce = new Dictionary<Binding, int>();
     const int SCROLL_DEBOUNCE_MS = 200;
     // Each signature maps to an ordered list: app-scoped bindings first, global last.
@@ -364,7 +367,7 @@ public class ShortcutHook {
     }
 
     public static void LoadBindings(Binding[] bindings) {
-        MouseBindings.Clear(); KeyBindings.Clear(); KeySigIndex.Clear(); ScrollDebounce.Clear();
+        MouseBindings.Clear(); KeyBindings.Clear(); TouchpadBindingsList.Clear(); TouchpadBindings.Clear(); KeySigIndex.Clear(); ScrollDebounce.Clear();
         LaunchBindings.Clear(); ExitBindings.Clear(); FocusBindings.Clear(); BlurBindings.Clear();
         BLeftRight.Clear(); BLeftRightDouble.Clear(); BLeftRightTriple.Clear();
         BDoubleRight.Clear(); BDoubleRightSel.Clear(); BTripleRight.Clear(); BQuadRight.Clear();
@@ -377,6 +380,8 @@ public class ShortcutHook {
         // Separate app-scoped and global mouse bindings so scoped are tried first per gesture.
         var scopedMouse = new Dictionary<string, List<Binding>>();
         var globalMouse = new Dictionary<string, List<Binding>>();
+        var scopedTouchpad = new Dictionary<string, List<Binding>>(StringComparer.OrdinalIgnoreCase);
+        var globalTouchpad = new Dictionary<string, List<Binding>>(StringComparer.OrdinalIgnoreCase);
         var scopedKbd   = new List<Binding>();
         var globalKbd   = new List<Binding>();
         foreach (Binding b in bindings) {
@@ -387,6 +392,12 @@ public class ShortcutHook {
                 List<Binding> mlist;
                 if (!dict.TryGetValue(b.MouseGesture, out mlist)) { mlist = new List<Binding>(); dict[b.MouseGesture] = mlist; }
                 mlist.Add(b);
+            } else if (b.Kind == "touchpad") {
+                TouchpadBindingsList.Add(b);
+                var dict = isScoped ? scopedTouchpad : globalTouchpad;
+                List<Binding> tlist;
+                if (!dict.TryGetValue(b.TouchpadGesture, out tlist)) { tlist = new List<Binding>(); dict[b.TouchpadGesture] = tlist; }
+                tlist.Add(b);
             } else if (b.Kind == "key") {
                 KeyBindings.Add(b);
                 if (isScoped) scopedKbd.Add(b); else globalKbd.Add(b);
@@ -424,6 +435,18 @@ public class ShortcutHook {
         addGesture("single-wheel",            BSingleWheel);
         addGesture("double-wheel",      BDoubleWheel);
         addGesture("triple-wheel",      BTripleWheel);
+
+        // Populate touchpad gesture lists: scoped first so app-scoped are checked before global
+        foreach (var kvp in scopedTouchpad) {
+            List<Binding> list;
+            if (!TouchpadBindings.TryGetValue(kvp.Key, out list)) { list = new List<Binding>(); TouchpadBindings[kvp.Key] = list; }
+            list.AddRange(kvp.Value);
+        }
+        foreach (var kvp in globalTouchpad) {
+            List<Binding> list;
+            if (!TouchpadBindings.TryGetValue(kvp.Key, out list)) { list = new List<Binding>(); TouchpadBindings[kvp.Key] = list; }
+            list.AddRange(kvp.Value);
+        }
         // Index keyboard bindings: scoped first so FindExact checks them before global ones.
         foreach (Binding b in scopedKbd) {
             List<Binding> list;
@@ -1736,6 +1759,46 @@ public class ShortcutHook {
     }
 
     // =========================================================================
+    // Touchpad gesture dispatcher
+    // =========================================================================
+    public static void OnTouchpadGesture(string gesture) {
+        if (IsPaused) return;
+
+        string fgApp = GetForegroundProcessName();
+        if (IsIgnoredApp(fgApp)) return;
+
+        List<Binding> list;
+        if (!TouchpadBindings.TryGetValue(gesture, out list) || list == null || list.Count == 0)
+            return;
+
+        Binding target = null;
+        lock (MLock) {
+            for (int i = 0; i < list.Count; i++) {
+                var b = list[i];
+                if (b.Apps != null && b.Apps.Length > 0) {
+                    if (AppsContain(b.Apps, fgApp)) { target = b; break; }
+                } else {
+                    if (b.ExceptApps != null && AppsContain(b.ExceptApps, fgApp)) continue;
+                    target = b;
+                    break;
+                }
+            }
+        }
+
+        if (target != null) {
+            if (target.Debounce) {
+                int now = Environment.TickCount;
+                lock (ScrollDebounce) {
+                    if (ScrollDebounce.TryGetValue(target, out var last) && (now - last) < SCROLL_DEBOUNCE_MS)
+                        return;
+                    ScrollDebounce[target] = now;
+                }
+            }
+            ExecuteBinding(target);
+        }
+    }
+
+    // =========================================================================
     // Entry point
     // =========================================================================
     public static void Start() {
@@ -1757,6 +1820,11 @@ public class ShortcutHook {
             throw new Exception("Keyboard hook failed: " + err);
         }
 
+        var touchpadRecognizer = new TouchpadGestureRecognizer();
+        touchpadRecognizer.GestureDetected += OnTouchpadGesture;
+        var touchpadReceiver = new TouchpadReceiver(touchpadRecognizer);
+        touchpadReceiver.Start();
+
         if (LaunchBindings.Count > 0 || ExitBindings.Count > 0 || FocusBindings.Count > 0 || BlurBindings.Count > 0) {
             ActiveWindows.Clear();
             KnownRunningApps.Clear();
@@ -1777,6 +1845,7 @@ public class ShortcutHook {
             TranslateMessage(ref msg); DispatchMessage(ref msg);
         }
 
+        touchpadReceiver.Dispose();
         if (hFocusEventHook != IntPtr.Zero) { UnhookWinEvent(hFocusEventHook); hFocusEventHook = IntPtr.Zero; }
         if (hCreateDestroyEventHook != IntPtr.Zero) { UnhookWinEvent(hCreateDestroyEventHook); hCreateDestroyEventHook = IntPtr.Zero; }
         UnhookWindowsHookEx(kbdHookId); UnhookWindowsHookEx(mouseHookId);

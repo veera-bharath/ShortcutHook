@@ -157,6 +157,13 @@ public static class ConfigLoader
                     nb.Kind = "mouse";
                     nb.MouseGesture = g;
                 }
+                else if (trigger.StartsWith("touchpad:", StringComparison.Ordinal))
+                {
+                    var g = trigger.Substring(9).Trim().ToLowerInvariant();
+                    if (!TriggerParser.ValidTouchpadGestures.Contains(g)) continue;
+                    nb.Kind = "touchpad";
+                    nb.TouchpadGesture = g;
+                }
                 else if (trigger.StartsWith("key:", StringComparison.Ordinal))
                 {
                     var parsed = TriggerParser.ParseKeyTrigger(trigger.Substring(4));

@@ -44,3 +44,17 @@ public sealed class MouseGestureDef
         GestureDefault = gestureDefault; 
     }
 }
+
+public sealed class TouchpadGestureDef
+{
+    public string     Gesture        { get; }
+    public string     Label          { get; }
+    public ActionDef? GestureDefault { get; }
+
+    public TouchpadGestureDef(string g, string l, ActionDef? gestureDefault = null)
+    {
+        Gesture = g;
+        Label = l;
+        GestureDefault = gestureDefault;
+    }
+}

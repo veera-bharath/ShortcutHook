@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ShortcutHookCore.Input;
 using ShortcutHookCore.Models;
 using ShortcutHookUI.ViewModels;
 using ShortcutHookCore.Parsing;
@@ -18,7 +19,7 @@ using ShortcutHookUI;
 
 namespace ShortcutHookUI.ViewModels;
 
-public enum TabKind { All, Mouse, Kbd, AppSpecific }
+public enum TabKind { All, Mouse, Kbd, Touchpad, AppSpecific }
 
 public class MainWindowViewModel : ViewModelBase
 {
@@ -91,6 +92,7 @@ public class MainWindowViewModel : ViewModelBase
                 OnPropertyChanged(nameof(TabAllActive));
                 OnPropertyChanged(nameof(TabMouseActive));
                 OnPropertyChanged(nameof(TabKbdActive));
+                OnPropertyChanged(nameof(TabTouchpadActive));
                 OnPropertyChanged(nameof(TabAppSpecificActive));
             }
         }
@@ -99,7 +101,30 @@ public class MainWindowViewModel : ViewModelBase
     public bool TabAllActive => ActiveTab == TabKind.All;
     public bool TabMouseActive => ActiveTab == TabKind.Mouse;
     public bool TabKbdActive => ActiveTab == TabKind.Kbd;
+    public bool TabTouchpadActive => ActiveTab == TabKind.Touchpad;
     public bool TabAppSpecificActive => ActiveTab == TabKind.AppSpecific;
+
+    private bool _isTouchpadAvailable;
+    public bool IsTouchpadAvailable
+    {
+        get => _isTouchpadAvailable;
+        private set
+        {
+            if (SetProperty(ref _isTouchpadAvailable, value))
+            {
+                OnPropertyChanged(nameof(TouchpadTabToolTip));
+                OnPropertyChanged(nameof(FilteredTouchpadTriggers));
+                if (!value && ActiveTab == TabKind.Touchpad)
+                {
+                    ActiveTab = TabKind.All;
+                }
+            }
+        }
+    }
+
+    public string TouchpadTabToolTip => IsTouchpadAvailable
+        ? "Precision Touchpad gestures (Experimental)"
+        : "No Windows Precision Touchpad detected";
 
     // Accordion Expansion states
     private bool _mouseExpanded = true;
@@ -115,6 +140,20 @@ public class MainWindowViewModel : ViewModelBase
         }
     }
     public string MouseChevronText => MouseExpanded ? "▾" : "›";
+
+    private bool _touchpadExpanded = true;
+    public bool TouchpadExpanded
+    {
+        get => _touchpadExpanded;
+        set
+        {
+            if (SetProperty(ref _touchpadExpanded, value))
+            {
+                OnPropertyChanged(nameof(TouchpadChevronText));
+            }
+        }
+    }
+    public string TouchpadChevronText => TouchpadExpanded ? "▾" : "›";
 
     private bool _kbdExpanded;
     public bool KbdExpanded
@@ -147,6 +186,7 @@ public class MainWindowViewModel : ViewModelBase
     // Collections
     public ObservableCollection<ProfileViewModel> Profiles { get; } = new();
     public ObservableCollection<MouseTriggerGroupViewModel> MouseTriggers { get; } = new();
+    public ObservableCollection<TouchpadGestureGroupViewModel> TouchpadTriggers { get; } = new();
     public ObservableCollection<KbdTriggerCardViewModel> KbdTriggers { get; } = new();
     public ObservableCollection<AppTriggerCardViewModel> AppTriggers { get; } = new();
 
@@ -163,6 +203,13 @@ public class MainWindowViewModel : ViewModelBase
     {
         get => _tabMouseBadge;
         set => SetProperty(ref _tabMouseBadge, value);
+    }
+
+    private string _tabTouchpadBadge = "";
+    public string TabTouchpadBadge
+    {
+        get => _tabTouchpadBadge;
+        set => SetProperty(ref _tabTouchpadBadge, value);
     }
 
     private string _tabKbdBadge = "";
@@ -459,6 +506,25 @@ public class MainWindowViewModel : ViewModelBase
         }
     }
 
+    public IEnumerable<TouchpadGestureGroupViewModel> FilteredTouchpadTriggers
+    {
+        get
+        {
+            if (!IsTouchpadAvailable)
+                return Enumerable.Empty<TouchpadGestureGroupViewModel>();
+            if (ActiveTab != TabKind.All && ActiveTab != TabKind.Touchpad)
+                return Enumerable.Empty<TouchpadGestureGroupViewModel>();
+
+            var filter = SearchText.Trim();
+            if (string.IsNullOrEmpty(filter))
+                return TouchpadTriggers;
+
+            return TouchpadTriggers
+                .Where(m => RowsMatchFilter(m.Label, m.Variants, filter))
+                .OrderBy(m => FuzzyScore(m.Label, filter));
+        }
+    }
+
     public IEnumerable<KbdTriggerCardViewModel> FilteredKbdTriggers
     {
         get
@@ -549,10 +615,12 @@ public class MainWindowViewModel : ViewModelBase
     public ICommand TabAllCommand { get; }
     public ICommand TabMouseCommand { get; }
     public ICommand TabKbdCommand { get; }
+    public ICommand TabTouchpadCommand { get; }
     public ICommand TabAppSpecificCommand { get; }
 
     // Accordions
     public ICommand ToggleMouseAccordionCommand { get; }
+    public ICommand ToggleTouchpadAccordionCommand { get; }
     public ICommand ToggleKbdAccordionCommand { get; }
     public ICommand ToggleAppTriggersAccordionCommand { get; }
 
@@ -765,9 +833,13 @@ public class MainWindowViewModel : ViewModelBase
         TabAllCommand = new RelayCommand(() => ActiveTab = TabKind.All);
         TabMouseCommand = new RelayCommand(() => ActiveTab = TabKind.Mouse);
         TabKbdCommand = new RelayCommand(() => ActiveTab = TabKind.Kbd);
+        TabTouchpadCommand = new RelayCommand(() => { if (IsTouchpadAvailable) ActiveTab = TabKind.Touchpad; });
         TabAppSpecificCommand = new RelayCommand(() => ActiveTab = TabKind.AppSpecific);
 
+        _isTouchpadAvailable = TouchpadDetector.IsPrecisionTouchpadAvailable();
+
         ToggleMouseAccordionCommand = new RelayCommand(() => MouseExpanded = !MouseExpanded);
+        ToggleTouchpadAccordionCommand = new RelayCommand(() => TouchpadExpanded = !TouchpadExpanded);
         ToggleKbdAccordionCommand = new RelayCommand(() => KbdExpanded = !KbdExpanded);
         ToggleAppTriggersAccordionCommand = new RelayCommand(() => AppTriggersExpanded = !AppTriggersExpanded);
 
@@ -837,6 +909,7 @@ public class MainWindowViewModel : ViewModelBase
     private void OnSearchTextChanged()
     {
         OnPropertyChanged(nameof(FilteredMouseTriggers));
+        OnPropertyChanged(nameof(FilteredTouchpadTriggers));
         OnPropertyChanged(nameof(FilteredKbdTriggers));
         OnPropertyChanged(nameof(FilteredAppTriggers));
 
@@ -846,6 +919,7 @@ public class MainWindowViewModel : ViewModelBase
             if (active)
             {
                 MouseExpanded = true;
+                TouchpadExpanded = true;
                 KbdExpanded = true;
                 AppTriggersExpanded = true;
             }
@@ -923,6 +997,7 @@ public class MainWindowViewModel : ViewModelBase
     {
         IsHookRunning = DaemonService.IsRunning();
         IsPaused = IsHookRunning && IsDaemonPaused();
+        IsTouchpadAvailable = TouchpadDetector.IsPrecisionTouchpadAvailable();
 
         // Auto reload bindings if profile changed
         var activeProfile = ConfigService.ReadConfig(InstallService.ScriptRoot).activeProfile ?? "Default";
@@ -1008,6 +1083,57 @@ public class MainWindowViewModel : ViewModelBase
                 MouseTriggers.Add(group);
             }
 
+            // Load Touchpad Triggers
+            TouchpadTriggers.Clear();
+            var touchpadGroups = new Dictionary<string, List<BindingEntry>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in activeBindings)
+            {
+                if (!b.trigger.StartsWith("touchpad:", StringComparison.Ordinal)) continue;
+                var g = b.trigger.Substring(9);
+                if (!touchpadGroups.TryGetValue(g, out var list))
+                {
+                    list = new List<BindingEntry>();
+                    touchpadGroups[g] = list;
+                }
+                list.Add(b);
+            }
+
+            foreach (var def in TouchpadDefs)
+            {
+                touchpadGroups.TryGetValue(def.Gesture, out var bindings);
+                var group = new TouchpadGestureGroupViewModel(def, MarkDirty, AllApps, Profiles, RecordAction);
+
+                // Global row
+                var globalEntry = bindings?.FirstOrDefault(b => b.apps == null || b.apps.Count == 0);
+                var globalRow = new RowViewModel(MarkDirty, AllApps, Profiles, RecordAction, group.DeleteVariant,
+                                                 isMouseTrigger: false, def.Gesture, hasAppScope: true, BuildActionsForGesture(def));
+                globalRow.InitializeChain(globalEntry?.outputs ?? new List<string> { "" }, globalEntry?.outputDelays, globalEntry?.outputDelay ?? 0);
+                globalRow.InitializeAppScope(isGlobal: true, new List<string>(), globalEntry?.exceptApps);
+                globalRow.Enabled = globalEntry?.enabled != false;
+                globalRow.Debounce = globalEntry?.debounce ?? false;
+                globalRow.ShowToast = globalEntry?.showToast ?? false;
+                globalRow.NoteLabel = globalEntry?.label ?? "";
+                group.Variants.Add(globalRow);
+
+                // App-scoped variant rows
+                if (bindings != null)
+                {
+                    foreach (var b in bindings.Where(b => b.apps != null && b.apps.Count > 0))
+                    {
+                        var row = new RowViewModel(MarkDirty, AllApps, Profiles, RecordAction, group.DeleteVariant,
+                                                   isMouseTrigger: false, def.Gesture, hasAppScope: true, BuildActionsForGesture(def));
+                        row.InitializeChain(b.outputs ?? new List<string> { "" }, b.outputDelays, b.outputDelay);
+                        row.InitializeAppScope(isGlobal: false, b.apps!, null);
+                        row.Enabled = b.enabled != false;
+                        row.Debounce = b.debounce;
+                        row.ShowToast = b.showToast;
+                        row.NoteLabel = b.label ?? "";
+                        group.Variants.Add(row);
+                    }
+                }
+                TouchpadTriggers.Add(group);
+            }
+
             // Load Keyboard Triggers
             KbdTriggers.Clear();
             var kbdGroups = new Dictionary<string, List<BindingEntry>>(StringComparer.Ordinal);
@@ -1015,6 +1141,7 @@ public class MainWindowViewModel : ViewModelBase
             foreach (var b in activeBindings)
             {
                 if (b.trigger.StartsWith("mouse:", StringComparison.Ordinal)) continue;
+                if (b.trigger.StartsWith("touchpad:", StringComparison.Ordinal)) continue;
                 if (b.trigger.StartsWith("launch:", StringComparison.Ordinal) ||
                     b.trigger.StartsWith("exit:", StringComparison.Ordinal) ||
                     b.trigger.StartsWith("focus:", StringComparison.Ordinal) ||
@@ -1428,7 +1555,74 @@ public class MainWindowViewModel : ViewModelBase
             }
         }
 
-        // 2. Keyboard bindings
+        // 2. Touchpad bindings
+        foreach (var group in TouchpadTriggers)
+        {
+            bool globalSeen = false;
+            var appSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in group.Variants)
+            {
+                var outputsList = GetRowOutputs(row);
+                if (outputsList.Count == 0) continue;
+
+                if (!row.IsGlobal && row.Apps.Count == 0)
+                {
+                    ShowFeedbackMsg($"Touchpad '{group.Label}': app-scoped variant has no apps selected.", FeedbackKind.Err);
+                    return;
+                }
+
+                if (row.Enabled)
+                {
+                    foreach (var outp in outputsList)
+                    {
+                        if (outp.StartsWith("open:", StringComparison.Ordinal) ||
+                            outp.StartsWith("cmd:", StringComparison.Ordinal) ||
+                            outp.StartsWith("cmdw:", StringComparison.Ordinal) ||
+                            outp.StartsWith("type:", StringComparison.Ordinal) ||
+                            outp.StartsWith("profile:", StringComparison.Ordinal) ||
+                            outp.StartsWith("hscroll:", StringComparison.Ordinal) ||
+                            outp.StartsWith("volume:", StringComparison.Ordinal) ||
+                            outp.StartsWith("brightness:", StringComparison.Ordinal) ||
+                            outp.StartsWith("media:", StringComparison.Ordinal) ||
+                            outp == "toggle:pause") continue;
+                        try { ShortcutValidator.ValidateShortcutOutput(outp); }
+                        catch (Exception ex) { ShowFeedbackMsg($"Touchpad '{group.Label}': {ex.Message}", FeedbackKind.Err); return; }
+                    }
+                }
+
+                if (row.IsGlobal)
+                {
+                    if (globalSeen) { ShowFeedbackMsg($"Touchpad '{group.Label}': duplicate global binding.", FeedbackKind.Err); return; }
+                    globalSeen = true;
+                }
+                else
+                {
+                    foreach (var a in row.Apps)
+                    {
+                        if (!appSeen.Add(a)) { ShowFeedbackMsg($"Touchpad '{group.Label}': app '{a}' appears in multiple variants.", FeedbackKind.Err); return; }
+                    }
+                }
+
+                var entryDelays = row.Chain.Select(item => item.Delay).Take(outputsList.Count).ToList();
+                var entry = new BindingEntry
+                {
+                    trigger = "touchpad:" + group.Gesture,
+                    outputs = outputsList,
+                    outputDelay = row.OutputDelay,
+                    outputDelays = entryDelays.Any(d => d != 0) ? entryDelays : null,
+                    apps = row.IsGlobal ? null : new List<string>(row.Apps),
+                    exceptApps = (row.IsGlobal && row.ExceptApps.Count > 0) ? new List<string>(row.ExceptApps) : null,
+                };
+                if (!row.Enabled) entry.enabled = false;
+                if (row.Debounce) entry.debounce = true;
+                if (row.ShowToast) entry.showToast = true;
+                if (!string.IsNullOrWhiteSpace(row.NoteLabel)) entry.label = row.NoteLabel.Trim();
+                entries.Add(entry);
+            }
+        }
+
+        // 3. Keyboard bindings
         var canonAppSeen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         int cardIdx = 0;
         foreach (var card in KbdTriggers)
@@ -1666,6 +1860,24 @@ public class MainWindowViewModel : ViewModelBase
                 else group.Variants.Add(row);
             }
         }
+        else if (b.trigger.StartsWith("touchpad:", StringComparison.Ordinal))
+        {
+            var g = b.trigger.Substring(9);
+            var group = TouchpadTriggers.FirstOrDefault(m => string.Equals(m.Gesture, g, StringComparison.OrdinalIgnoreCase));
+            if (group != null)
+            {
+                var row = new RowViewModel(MarkDirty, AllApps, Profiles, RecordAction, group.DeleteVariant,
+                                           isMouseTrigger: false, g, hasAppScope: true, BuildActionsForGesture(new TouchpadGestureDef(g, group.Label)));
+                row.InitializeChain(b.outputs ?? new List<string> { "" }, b.outputDelays, b.outputDelay);
+                row.InitializeAppScope(b.apps == null || b.apps.Count == 0, b.apps ?? new List<string>(), b.exceptApps);
+                row.Enabled = b.enabled != false;
+                row.Debounce = b.debounce;
+                row.ShowToast = b.showToast;
+                row.NoteLabel = b.label ?? "";
+                if (insertAtTop) group.Variants.Insert(0, row);
+                else group.Variants.Add(row);
+            }
+        }
         else if (b.trigger.StartsWith("launch:", StringComparison.Ordinal) ||
                  b.trigger.StartsWith("exit:", StringComparison.Ordinal) ||
                  b.trigger.StartsWith("focus:", StringComparison.Ordinal) ||
@@ -1700,12 +1912,14 @@ public class MainWindowViewModel : ViewModelBase
     {
         var bindings = ConfigService.Read(InstallService.ScriptRoot);
         int mouseCnt = bindings.Count(b => b.trigger.StartsWith("mouse:", StringComparison.Ordinal));
+        int touchpadCnt = bindings.Count(b => b.trigger.StartsWith("touchpad:", StringComparison.Ordinal));
         int kbdCnt = KbdTriggers.Count;
         int appCnt = AppTriggers.Count;
-        int allCnt = mouseCnt + kbdCnt + appCnt;
+        int allCnt = mouseCnt + touchpadCnt + kbdCnt + appCnt;
 
         TabAllBadge = allCnt > 0 ? $"({allCnt})" : "";
         TabMouseBadge = mouseCnt > 0 ? $"({mouseCnt})" : "";
+        TabTouchpadBadge = touchpadCnt > 0 ? $"({touchpadCnt})" : "";
         TabKbdBadge = kbdCnt > 0 ? $"({kbdCnt})" : "";
         TabAppSpecificBadge = appCnt > 0 ? $"({appCnt})" : "";
     }
@@ -1768,6 +1982,97 @@ public class MainWindowViewModel : ViewModelBase
         }
         return list.ToArray();
     }
+
+    public static ActionDef[] BuildActionsForGesture(TouchpadGestureDef def)
+    {
+        var list = new List<ActionDef>();
+        if (def.GestureDefault != null)
+        {
+            list.Add(def.GestureDefault);
+        }
+
+        if (def.Gesture.Contains("edge") || def.Gesture.Contains("slide"))
+        {
+            if (def.GestureDefault?.Kind != ActionKind.VolumeUp)
+                list.Add(new("Volume Up", ActionKind.VolumeUp));
+            if (def.GestureDefault?.Kind != ActionKind.VolumeDown)
+                list.Add(new("Volume Down", ActionKind.VolumeDown));
+            if (def.GestureDefault?.Kind != ActionKind.BrightnessUp)
+                list.Add(new("Brightness Up", ActionKind.BrightnessUp));
+            if (def.GestureDefault?.Kind != ActionKind.BrightnessDown)
+                list.Add(new("Brightness Down", ActionKind.BrightnessDown));
+            if (def.GestureDefault?.Kind != ActionKind.HScrollLeft)
+                list.Add(new("Scroll left (horizontal)", ActionKind.HScrollLeft));
+            if (def.GestureDefault?.Kind != ActionKind.HScrollRight)
+                list.Add(new("Scroll right (horizontal)", ActionKind.HScrollRight));
+        }
+
+        foreach (var action in StandardActions)
+        {
+            if (list.All(a => a.Kind != action.Kind))
+            {
+                list.Add(action);
+            }
+        }
+        return list.ToArray();
+    }
+
+    private static readonly TouchpadGestureDef[] TouchpadDefs = {
+        // Multi-Finger Swipes & Slides
+        new("3f-slide-up",        "3-Finger Slide Up"),
+        new("3f-slide-down",      "3-Finger Slide Down"),
+        new("3f-slide-left",      "3-Finger Slide Left"),
+        new("3f-slide-right",     "3-Finger Slide Right"),
+        new("4f-slide-up",        "4-Finger Slide Up"),
+        new("4f-slide-down",      "4-Finger Slide Down"),
+        new("4f-slide-left",      "4-Finger Slide Left"),
+        new("4f-slide-right",     "4-Finger Slide Right"),
+
+        // Multi-Finger Taps
+        new("3f-tap",             "3-Finger Tap"),
+        new("3f-double-tap",      "3-Finger Double Tap"),
+        new("3f-triple-tap",      "3-Finger Triple Tap"),
+        new("4f-tap",             "4-Finger Tap"),
+        new("4f-double-tap",      "4-Finger Double Tap"),
+        new("4f-triple-tap",      "4-Finger Triple Tap"),
+
+        // Rotational Gestures
+        new("2f-rotate-cw",       "2-Finger Rotate Clockwise"),
+        new("2f-rotate-ccw",      "2-Finger Rotate Counter-Clockwise"),
+        new("3f-rotate-cw",       "3-Finger Rotate Clockwise"),
+        new("3f-rotate-ccw",      "3-Finger Rotate Counter-Clockwise"),
+        new("4f-rotate-cw",       "4-Finger Rotate Clockwise"),
+        new("4f-rotate-ccw",      "4-Finger Rotate Counter-Clockwise"),
+
+        // Stationary Multi-Finger Holds
+        new("2f-hold",            "2-Finger Hold"),
+        new("3f-hold",            "3-Finger Hold"),
+        new("4f-hold",            "4-Finger Hold"),
+
+        // Edge Slide Zones
+        new("edge-left-up",       "Left Edge Slide Up",
+            new("Volume Up", ActionKind.VolumeUp)),
+        new("edge-left-down",     "Left Edge Slide Down",
+            new("Volume Down", ActionKind.VolumeDown)),
+        new("edge-right-up",      "Right Edge Slide Up",
+            new("Brightness Up", ActionKind.BrightnessUp)),
+        new("edge-right-down",    "Right Edge Slide Down",
+            new("Brightness Down", ActionKind.BrightnessDown)),
+        new("edge-top-left",      "Top Edge Slide Left"),
+        new("edge-top-right",     "Top Edge Slide Right"),
+        new("edge-bottom-left",   "Bottom Edge Slide Left"),
+        new("edge-bottom-right",  "Bottom Edge Slide Right"),
+
+        // Corner Taps & Pinches
+        new("corner-top-left",    "Top-Left Corner Tap"),
+        new("corner-top-right",   "Top-Right Corner Tap"),
+        new("corner-bottom-left", "Bottom-Left Corner Tap"),
+        new("corner-bottom-right","Bottom-Right Corner Tap"),
+        new("2f-pinch-in",        "2-Finger Pinch In"),
+        new("2f-pinch-out",       "2-Finger Pinch Out"),
+        new("5f-pinch-in",        "5-Finger Pinch In"),
+        new("5f-tap",             "5-Finger Tap")
+    };
 
     private static readonly MouseGestureDef[] MouseDefs = {
         new("left+right",        "Left Hold + Right click x1"),

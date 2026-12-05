@@ -19,6 +19,7 @@
 ## 🚀 Key Features
 
 * 🖱️ **Advanced Mouse Gestures** — Map custom mouse clicks, double clicks, held-clicks, or modifier-scrolling (e.g. Shift/Ctrl/Alt+Scroll) to complex actions.
+* 👆 **Precision Touchpad Gestures** — Multi-finger slides (3f/4f), single/double/triple taps (3f/4f/5f), stationary holds, 2f/3f/4f rotations, edge slides (volume/brightness), corner taps, and pinches via Windows Precision Touchpad (PTP) Raw Input.
 * ⌨️ **Keyboard Chords & Text Expansion** — Map multi-key combos (like `Ctrl+S+L`) or trigger instant snippet typing (`type:`) via clipboard-safe automation.
 * 🎯 **Context-Aware Scoping** — Bindings can target specific foreground applications or trigger on process launch, exit, focus, or blur events.
 * 📋 **Selection-Aware Triggers** — Advanced double-right-click actions that dynamically handle selected text/files vs unselected paste states natively.
@@ -110,6 +111,14 @@ Grab the latest **ShortcutHookUI.exe** directly or browse all available versions
 
 ### Trigger Prefixes
 * `mouse:` — `left+right`, `left+rightx2`, `left+rightx3`, `double-right`, `double-right-sel`, `triple-right`, `quad-right`, `single-wheel`, `double-wheel`, `triple-wheel`, `right-scroll-down`, `right-scroll-up`, `shift-scroll-down`, `shift-scroll-up`, `ctrl-shift-scroll-down`, `ctrl-shift-scroll-up`, `alt-scroll-down`, `alt-scroll-up`
+* `touchpad:` — Precision Touchpad gestures:
+  - 3-finger / 4-finger slides: `3f-slide-up`, `3f-slide-down`, `3f-slide-left`, `3f-slide-right`, `4f-slide-up`, `4f-slide-down`, `4f-slide-left`, `4f-slide-right`
+  - Multi-taps: `3f-tap`, `3f-double-tap`, `3f-triple-tap`, `4f-tap`, `4f-double-tap`, `4f-triple-tap`, `5f-tap`
+  - Holds: `2f-hold`, `3f-hold`, `4f-hold`
+  - Rotations: `2f-rotate-cw`, `2f-rotate-ccw`, `3f-rotate-cw`, `3f-rotate-ccw`, `4f-rotate-cw`, `4f-rotate-ccw`
+  - Edge slides: `edge-left-up`, `edge-left-down`, `edge-right-up`, `edge-right-down`, `edge-top-left`, `edge-top-right`, `edge-bottom-left`, `edge-bottom-right`
+  - Corner taps: `corner-top-left`, `corner-top-right`, `corner-bottom-left`, `corner-bottom-right`
+  - Pinches: `2f-pinch-in`, `2f-pinch-out`, `5f-pinch-in`
 * `key:` — any `Mod+Key` combo. Modifiers: `Ctrl`, `Shift`, `Alt`, `Win`
 * `launch:<processName>` / `exit:<processName>` — fires when the named process starts or exits (e.g. `launch:chrome.exe`).
 * `app-focus:<processName>` / `app-blur:<processName>` — fires when the named process gains or loses foreground focus.
