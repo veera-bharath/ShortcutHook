@@ -69,6 +69,10 @@ public class ShortcutHook {
     // Global pause: while true, both hooks pass events through untouched except
     // for keyboard bindings that toggle this flag back off (see KbdCallback).
     public static volatile bool IsPaused = false;
+    public static volatile bool MouseEnabled       = true;
+    public static volatile bool KeyboardEnabled    = true;
+    public static volatile bool TouchpadEnabled    = true;
+    public static volatile bool AppTriggersEnabled = true;
     public static string PauseStatePath = Path.Combine(AppContext.BaseDirectory, "pause.state");
 
     public static volatile string SwitchProfileRequest = null;
@@ -520,6 +524,7 @@ public class ShortcutHook {
     }
 
     static void WinEventCallback(IntPtr hWinEventHook, uint eventId, IntPtr hwnd, int idObject, int idChild, uint idEventThread, uint dwmsEventTime) {
+        if (!AppTriggersEnabled) return;
         try {
             if (eventId == EVENT_SYSTEM_FOREGROUND) {
                 string fgApp = GetForegroundProcessName();
@@ -1300,9 +1305,8 @@ public class ShortcutHook {
 
     static IntPtr MouseCallback(int nCode, IntPtr wParam, IntPtr lParam) {
         if (nCode < 0) return CallNextHookEx(mouseHookId, nCode, wParam, lParam);
-        // While paused, mouse input passes through untouched. Resuming is keyboard-only
-        // (mouse gesture detection requires timers we don't want running while paused).
-        if (IsPaused) return CallNextHookEx(mouseHookId, nCode, wParam, lParam);
+        // While paused or mouse section disabled, mouse input passes through untouched.
+        if (!MouseEnabled || IsPaused) return CallNextHookEx(mouseHookId, nCode, wParam, lParam);
         if (IsIgnoredApp(GetForegroundProcessName()))
             return CallNextHookEx(mouseHookId, nCode, wParam, lParam);
         try {
@@ -1672,6 +1676,7 @@ public class ShortcutHook {
 
     static IntPtr KbdCallback(int nCode, IntPtr wParam, IntPtr lParam) {
         if (nCode < 0) return CallNextHookEx(kbdHookId, nCode, wParam, lParam);
+        if (!KeyboardEnabled) return CallNextHookEx(kbdHookId, nCode, wParam, lParam);
         try {
             KBDLLHOOKSTRUCT data = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
             if ((data.flags & LLKHF_INJECTED) != 0) return CallNextHookEx(kbdHookId, nCode, wParam, lParam);
@@ -1762,7 +1767,7 @@ public class ShortcutHook {
     // Touchpad gesture dispatcher
     // =========================================================================
     public static void OnTouchpadGesture(string gesture) {
-        if (IsPaused) return;
+        if (!TouchpadEnabled || IsPaused) return;
 
         string fgApp = GetForegroundProcessName();
         if (IsIgnoredApp(fgApp)) return;
@@ -1810,22 +1815,35 @@ public class ShortcutHook {
         mouseProc = MouseCallback; kbdProc = KbdCallback;
         IntPtr hMod = GetModuleHandle(null);
 
-        mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, hMod, 0);
-        if (mouseHookId == IntPtr.Zero)
-            throw new Exception("Mouse hook failed: " + Marshal.GetLastWin32Error());
+        mouseHookId = IntPtr.Zero;
+        kbdHookId = IntPtr.Zero;
+        hFocusEventHook = IntPtr.Zero;
+        hCreateDestroyEventHook = IntPtr.Zero;
 
-        kbdHookId = SetWindowsHookEx(WH_KEYBOARD_LL, kbdProc, hMod, 0);
-        if (kbdHookId == IntPtr.Zero) {
-            int err = Marshal.GetLastWin32Error(); UnhookWindowsHookEx(mouseHookId);
-            throw new Exception("Keyboard hook failed: " + err);
+        if (MouseEnabled) {
+            mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, hMod, 0);
+            if (mouseHookId == IntPtr.Zero)
+                throw new Exception("Mouse hook failed: " + Marshal.GetLastWin32Error());
         }
 
-        var touchpadRecognizer = new TouchpadGestureRecognizer();
-        touchpadRecognizer.GestureDetected += OnTouchpadGesture;
-        var touchpadReceiver = new TouchpadReceiver(touchpadRecognizer);
-        touchpadReceiver.Start();
+        if (KeyboardEnabled) {
+            kbdHookId = SetWindowsHookEx(WH_KEYBOARD_LL, kbdProc, hMod, 0);
+            if (kbdHookId == IntPtr.Zero) {
+                int err = Marshal.GetLastWin32Error();
+                if (mouseHookId != IntPtr.Zero) { UnhookWindowsHookEx(mouseHookId); mouseHookId = IntPtr.Zero; }
+                throw new Exception("Keyboard hook failed: " + err);
+            }
+        }
 
-        if (LaunchBindings.Count > 0 || ExitBindings.Count > 0 || FocusBindings.Count > 0 || BlurBindings.Count > 0) {
+        TouchpadReceiver? touchpadReceiver = null;
+        if (TouchpadEnabled) {
+            var touchpadRecognizer = new TouchpadGestureRecognizer();
+            touchpadRecognizer.GestureDetected += OnTouchpadGesture;
+            touchpadReceiver = new TouchpadReceiver(touchpadRecognizer);
+            touchpadReceiver.Start();
+        }
+
+        if (AppTriggersEnabled && (LaunchBindings.Count > 0 || ExitBindings.Count > 0 || FocusBindings.Count > 0 || BlurBindings.Count > 0)) {
             ActiveWindows.Clear();
             KnownRunningApps.Clear();
             EnumWindows(PopulateExistingWindows, IntPtr.Zero);
@@ -1845,9 +1863,10 @@ public class ShortcutHook {
             TranslateMessage(ref msg); DispatchMessage(ref msg);
         }
 
-        touchpadReceiver.Dispose();
+        touchpadReceiver?.Dispose();
         if (hFocusEventHook != IntPtr.Zero) { UnhookWinEvent(hFocusEventHook); hFocusEventHook = IntPtr.Zero; }
         if (hCreateDestroyEventHook != IntPtr.Zero) { UnhookWinEvent(hCreateDestroyEventHook); hCreateDestroyEventHook = IntPtr.Zero; }
-        UnhookWindowsHookEx(kbdHookId); UnhookWindowsHookEx(mouseHookId);
+        if (kbdHookId != IntPtr.Zero) { UnhookWindowsHookEx(kbdHookId); kbdHookId = IntPtr.Zero; }
+        if (mouseHookId != IntPtr.Zero) { UnhookWindowsHookEx(mouseHookId); mouseHookId = IntPtr.Zero; }
     }
 }

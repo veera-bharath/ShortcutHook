@@ -183,6 +183,51 @@ public class MainWindowViewModel : ViewModelBase
     }
     public string AppTriggersChevronText => AppTriggersExpanded ? "▾" : "›";
 
+    // Section-level enable/disable toggles (default true)
+    private bool _mouseSectionEnabled = true;
+    public bool MouseSectionEnabled
+    {
+        get => _mouseSectionEnabled;
+        set
+        {
+            if (SetProperty(ref _mouseSectionEnabled, value))
+                MarkDirty();
+        }
+    }
+
+    private bool _kbdSectionEnabled = true;
+    public bool KbdSectionEnabled
+    {
+        get => _kbdSectionEnabled;
+        set
+        {
+            if (SetProperty(ref _kbdSectionEnabled, value))
+                MarkDirty();
+        }
+    }
+
+    private bool _touchpadSectionEnabled = true;
+    public bool TouchpadSectionEnabled
+    {
+        get => _touchpadSectionEnabled;
+        set
+        {
+            if (SetProperty(ref _touchpadSectionEnabled, value))
+                MarkDirty();
+        }
+    }
+
+    private bool _appTriggersSectionEnabled = true;
+    public bool AppTriggersSectionEnabled
+    {
+        get => _appTriggersSectionEnabled;
+        set
+        {
+            if (SetProperty(ref _appTriggersSectionEnabled, value))
+                MarkDirty();
+        }
+    }
+
     // Collections
     public ObservableCollection<ProfileViewModel> Profiles { get; } = new();
     public ObservableCollection<MouseTriggerGroupViewModel> MouseTriggers { get; } = new();
@@ -1015,6 +1060,10 @@ public class MainWindowViewModel : ViewModelBase
         {
             // Load Profiles
             var root = ConfigService.ReadConfig(InstallService.ScriptRoot);
+            MouseSectionEnabled       = root.mouseEnabled;
+            KbdSectionEnabled         = root.keyboardEnabled;
+            TouchpadSectionEnabled    = root.touchpadEnabled;
+            AppTriggersSectionEnabled = root.appTriggersEnabled;
             Profiles.Clear();
             var activeName = root.activeProfile ?? "Default";
             if (root.profiles != null && root.profiles.Count > 0)
@@ -1781,6 +1830,10 @@ public class MainWindowViewModel : ViewModelBase
         {
             // Write config
             var root = ConfigService.ReadConfig(InstallService.ScriptRoot);
+            root.mouseEnabled       = MouseSectionEnabled;
+            root.keyboardEnabled    = KbdSectionEnabled;
+            root.touchpadEnabled    = TouchpadSectionEnabled;
+            root.appTriggersEnabled = AppTriggersSectionEnabled;
             var activeProfile = root.activeProfile ?? "Default";
             var match = root.profiles?.FirstOrDefault(p => string.Equals(p.name, activeProfile, StringComparison.OrdinalIgnoreCase));
             if (match != null)
