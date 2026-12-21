@@ -74,9 +74,19 @@ public static class ConfigLoader
         };
     }
 
+    static void ResetSectionFlags()
+    {
+        ShortcutHook.MouseEnabled       = true;
+        ShortcutHook.KeyboardEnabled    = true;
+        ShortcutHook.TouchpadEnabled    = true;
+        ShortcutHook.AppTriggersEnabled = true;
+    }
+
     // Reads shortcuts.json and returns (bindings, activeProfileName, altHScroll).
     public static (ShortcutHook.Binding[] bindings, string profileName, bool altHScroll) LoadFromConfig(string configPath)
     {
+        ResetSectionFlags();
+
         if (!File.Exists(configPath))
             return (DefaultBindings(), "Default", false);
 
@@ -100,7 +110,11 @@ public static class ConfigLoader
         if (cfg == null)
             return (DefaultBindings(), "Default", false);
 
-        ShortcutHook.IsConfigAuthentic = isAuthentic;
+        ShortcutHook.IsConfigAuthentic  = isAuthentic;
+        ShortcutHook.MouseEnabled       = cfg.mouseEnabled;
+        ShortcutHook.KeyboardEnabled    = cfg.keyboardEnabled;
+        ShortcutHook.TouchpadEnabled    = cfg.touchpadEnabled;
+        ShortcutHook.AppTriggersEnabled = cfg.appTriggersEnabled;
 
         // Load ignoredApps
         if (cfg.ignoredApps != null)
@@ -137,7 +151,7 @@ public static class ConfigLoader
         }
 
         if (rawBindings == null || rawBindings.Count == 0)
-            return (DefaultBindings(), profileName, cfg.altHScroll);
+            return (cfg.mouseEnabled ? DefaultBindings() : Array.Empty<ShortcutHook.Binding>(), profileName, cfg.altHScroll);
 
         var built = new List<ShortcutHook.Binding>();
         foreach (var b in rawBindings)
@@ -152,6 +166,7 @@ public static class ConfigLoader
 
                 if (trigger.StartsWith("mouse:", StringComparison.Ordinal))
                 {
+                    if (!cfg.mouseEnabled) continue;
                     var g = trigger.Substring(6).Trim().ToLowerInvariant();
                     if (!TriggerParser.ValidGestures.Contains(g)) continue;
                     nb.Kind = "mouse";
@@ -159,6 +174,7 @@ public static class ConfigLoader
                 }
                 else if (trigger.StartsWith("touchpad:", StringComparison.Ordinal))
                 {
+                    if (!cfg.touchpadEnabled) continue;
                     var g = trigger.Substring(9).Trim().ToLowerInvariant();
                     if (!TriggerParser.ValidTouchpadGestures.Contains(g)) continue;
                     nb.Kind = "touchpad";
@@ -166,6 +182,7 @@ public static class ConfigLoader
                 }
                 else if (trigger.StartsWith("key:", StringComparison.Ordinal))
                 {
+                    if (!cfg.keyboardEnabled) continue;
                     var parsed = TriggerParser.ParseKeyTrigger(trigger.Substring(4));
                     nb.Kind      = "key";
                     nb.Mods      = parsed.Mods;
@@ -174,6 +191,7 @@ public static class ConfigLoader
                 }
                 else if (trigger.StartsWith("launch:", StringComparison.Ordinal))
                 {
+                    if (!cfg.appTriggersEnabled) continue;
                     var appNames = ParseAppNames(trigger.Substring(7));
                     if (appNames.Length == 0) continue;
                     nb.Kind     = "launch";
@@ -181,6 +199,7 @@ public static class ConfigLoader
                 }
                 else if (trigger.StartsWith("exit:", StringComparison.Ordinal))
                 {
+                    if (!cfg.appTriggersEnabled) continue;
                     var appNames = ParseAppNames(trigger.Substring(5));
                     if (appNames.Length == 0) continue;
                     nb.Kind     = "exit";
@@ -188,6 +207,7 @@ public static class ConfigLoader
                 }
                 else if (trigger.StartsWith("focus:", StringComparison.Ordinal))
                 {
+                    if (!cfg.appTriggersEnabled) continue;
                     var appNames = ParseAppNames(trigger.Substring(6));
                     if (appNames.Length == 0) continue;
                     nb.Kind     = "focus";
@@ -195,6 +215,7 @@ public static class ConfigLoader
                 }
                 else if (trigger.StartsWith("blur:", StringComparison.Ordinal))
                 {
+                    if (!cfg.appTriggersEnabled) continue;
                     var appNames = ParseAppNames(trigger.Substring(5));
                     if (appNames.Length == 0) continue;
                     nb.Kind     = "blur";
