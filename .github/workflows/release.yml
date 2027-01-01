@@ -55,17 +55,29 @@ jobs:
           /p:AssemblyVersion=${{ steps.version.outputs.version }}.0
           /p:FileVersion=${{ steps.version.outputs.version }}.0
 
-      - name: Rename artifact
+      - name: Build setup installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $compiler)) {
+            throw "Inno Setup 6 compiler not found: $compiler"
+          }
+          & $compiler "/DAppVersion=${{ steps.version.outputs.version }}" installer\ShortcutHook.iss
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Stage setup artifact
         shell: bash
         run: |
-          cp "ShortcutHookUI/bin/Release/net8.0-windows/win-x64/publish/ShortcutHookUI.exe" \
-             "ShortcutHookUI-${{ steps.version.outputs.version }}.exe"
+          cp "build/ShortcutHook-Setup-${{ steps.version.outputs.version }}.exe" \
+             "ShortcutHook-Setup-${{ steps.version.outputs.version }}.exe"
 
       - name: Upload unsigned artifact
         uses: actions/upload-artifact@v4
         with:
           name: unsigned
-          path: ShortcutHookUI-${{ steps.version.outputs.version }}.exe
+          path: ShortcutHook-Setup-${{ steps.version.outputs.version }}.exe
           retention-days: 7
 
   sign:
@@ -98,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: signed
-          path: signed/ShortcutHookUI-${{ needs.build.outputs.version }}.exe
+          path: signed/ShortcutHook-Setup-${{ needs.build.outputs.version }}.exe
           retention-days: 7
 
   release:
@@ -117,7 +129,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ShortcutHookUI-${{ needs.build.outputs.version }}.exe
+          files: ShortcutHook-Setup-${{ needs.build.outputs.version }}.exe
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}

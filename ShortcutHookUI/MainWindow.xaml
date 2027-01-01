@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:ShortcutHookUI.ViewModels"
         xmlns:local="clr-namespace:ShortcutHookUI"
-        Title="Shortcut Hook" Width="900" Height="700" Icon="pack://application:,,,/Assets/ShortcutHook.ico"
+        Title="ShortcutHook" Width="900" Height="700" Icon="pack://application:,,,/Assets/ShortcutHook.ico"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResizeWithGrip"
         MinWidth="680" MinHeight="520" Background="#111111" FontFamily="Segoe UI">
     <Window.Resources>
@@ -998,7 +998,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- App title -->
-                <TextBlock Grid.Column="0" Text="Shortcut Hook" Foreground="#EFEFEF" FontSize="15"
+                <TextBlock Grid.Column="0" Text="ShortcutHook" Foreground="#EFEFEF" FontSize="15"
                            FontWeight="SemiBold" VerticalAlignment="Center"/>
 
                 <!-- Paused badge -->

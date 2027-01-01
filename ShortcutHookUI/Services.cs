@@ -13,6 +13,7 @@ using Microsoft.Win32;
 
 using ShortcutHookCore.Models;
 using ShortcutHookCore.Parsing;
+using ShortcutHookCore.Runtime;
 using ShortcutHookCore.Security;
 
 namespace ShortcutHookUI;
@@ -417,16 +418,15 @@ internal static class InstallService
     const string InstalledVersionValue = "InstalledVersion";
     const string ScriptResourceName   = "ShortcutHookUI.Runtime.ShortcutHookDaemon.exe";
     const string ScriptFileName       = "ShortcutHookDaemon.exe";
-    const string UiExeFileName        = "ShortcutHookUI.exe";
+    const string UiExeFileName        = "ShortcutHook.exe";
 
-    // Script + config always live here — fixed, never changes.
-    public static string ScriptRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ShortcutHook"
-    );
+    // User config and state remain separate from installed program files.
+    public static string ScriptRoot => ShortcutHookPaths.UserDataRoot;
 
     // Primary name for the daemon executable path.
-    public static string DaemonPath => Path.Combine(ScriptRoot, ScriptFileName);
+    public static string ProgramRoot => ShortcutHookPaths.ProgramRoot;
+
+    public static string DaemonPath => Path.Combine(ProgramRoot, ScriptFileName);
 
     // Deprecated alias — kept for any callers that haven't been updated yet.
     public static string ScriptPath => DaemonPath;
@@ -434,8 +434,8 @@ internal static class InstallService
     // Written by the daemon whenever the global pause toggle fires.
     public static string PauseStatePath => Path.Combine(ScriptRoot, "pause.state");
 
-    // App (exe) default: same folder as script, so a default install is self-contained.
-    public static string DefaultAppRoot => ScriptRoot;
+    // UI and daemon binaries are installed together.
+    public static string DefaultAppRoot => ProgramRoot;
 
     public static string UiExePath(string appRoot) => Path.Combine(appRoot, UiExeFileName);
 
@@ -486,7 +486,11 @@ internal static class InstallService
         using var key = Registry.CurrentUser.OpenSubKey(RegistryKeyPath);
         var val = key?.GetValue(InstalledVersionValue) as string;
         if (Version.TryParse(val, out var version))
-            return version;
+        {
+            // Setup stores major.minor.patch; assembly versions may add a .0 revision.
+            return new Version(version.Major, Math.Max(version.Minor, 0),
+                Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
+        }
         return null;
     }
 
@@ -504,14 +508,8 @@ internal static class InstallService
 
     public static void Install(string appRoot)
     {
-        // 1. Extract embedded daemon exe to fixed script location.
-        Directory.CreateDirectory(ScriptRoot);
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ScriptResourceName)
-               ?? throw new InvalidOperationException("Embedded daemon executable not found."))
-        using (var file = File.Create(DaemonPath))
-        {
-            stream.CopyTo(file);
-        }
+        // 1. Extract the embedded daemon exe to the program location.
+        ExtractEmbeddedDaemon();
 
         // 2. Copy this exe to the chosen app folder (skip if already there).
         Directory.CreateDirectory(appRoot);
@@ -520,21 +518,19 @@ internal static class InstallService
         if (!string.Equals(Path.GetFullPath(sourceExe), Path.GetFullPath(targetExe), StringComparison.OrdinalIgnoreCase))
             File.Copy(sourceExe, targetExe, overwrite: true);
 
-        // 3. Write default config if absent (migrating from old path if available).
+        // 3. Write default config if absent, migrating the legacy config and key together.
         var newConfigPath = ConfigService.ConfigPath(ScriptRoot);
         if (!File.Exists(newConfigPath))
         {
-            var oldConfigPath = Path.Combine(@"C:\Tools\ShortcutHook", "shortcuts.json");
+            var oldRoot = @"C:\Tools\ShortcutHook";
+            var oldConfigPath = Path.Combine(oldRoot, "shortcuts.json");
             if (File.Exists(oldConfigPath))
             {
-                try
-                {
-                    File.Copy(oldConfigPath, newConfigPath, overwrite: true);
-                }
-                catch
-                {
-                    ConfigService.Save(ScriptRoot, ConfigService.DefaultConfig());
-                }
+                Directory.CreateDirectory(ScriptRoot);
+                var oldKeyPath = Path.Combine(oldRoot, "shortcuts.key");
+                if (File.Exists(oldKeyPath))
+                    File.Copy(oldKeyPath, Path.Combine(ScriptRoot, "shortcuts.key"), overwrite: true);
+                File.Copy(oldConfigPath, newConfigPath, overwrite: true);
             }
             else
             {
@@ -552,22 +548,27 @@ internal static class InstallService
         }
         catch { }
 
-        // Clean up old daemon to avoid confusion.
-        try
-        {
-            var oldDaemonPath = Path.Combine(@"C:\Tools\ShortcutHook", "ShortcutHookDaemon.exe");
-            if (File.Exists(oldDaemonPath))
-            {
-                File.Delete(oldDaemonPath);
-            }
-        }
-        catch { }
-
         SaveAppRoot(appRoot);
 
         // 4. Save installed version to registry.
         var version = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
         SaveInstalledVersion(version);
+    }
+
+    public static void ExtractEmbeddedDaemon(string? destinationPath = null)
+    {
+        var targetPath = destinationPath ?? DaemonPath;
+        var targetDirectory = Path.GetDirectoryName(Path.GetFullPath(targetPath))
+            ?? throw new InvalidOperationException("Unable to resolve daemon installation directory.");
+        Directory.CreateDirectory(targetDirectory);
+        var temporaryPath = targetPath + ".new";
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ScriptResourceName)
+               ?? throw new InvalidOperationException("Embedded daemon executable not found."))
+        using (var file = File.Create(temporaryPath))
+        {
+            stream.CopyTo(file);
+        }
+        File.Move(temporaryPath, targetPath, overwrite: true);
     }
 
     public static void OpenScriptFolder()
@@ -584,7 +585,7 @@ internal static class InstallService
     {
         var installedExe = UiExePath(appRoot);
         if (!File.Exists(installedExe))
-            throw new FileNotFoundException("Installed UI executable not found.", installedExe);
+            throw new FileNotFoundException("Installed ShortcutHook executable not found.", installedExe);
         Process.Start(new ProcessStartInfo(installedExe) { WorkingDirectory = appRoot, UseShellExecute = true });
     }
 
@@ -603,7 +604,10 @@ internal static class InstallService
         var shellType = Type.GetTypeFromProgID("WScript.Shell")
             ?? throw new InvalidOperationException("WScript.Shell unavailable");
         dynamic shell = Activator.CreateInstance(shellType)!;
-        dynamic shortcut = shell.CreateShortcut(Path.Combine(shortcutDir, "ShortcutHook UI.lnk"));
+        var oldShortcutPath = Path.Combine(shortcutDir, "ShortcutHook UI.lnk");
+        if (File.Exists(oldShortcutPath))
+            File.Delete(oldShortcutPath);
+        dynamic shortcut = shell.CreateShortcut(Path.Combine(shortcutDir, "ShortcutHook.lnk"));
         shortcut.TargetPath = exePath;
         shortcut.WorkingDirectory = appRoot;
         shortcut.IconLocation = exePath;
@@ -618,7 +622,10 @@ internal static class InstallService
         var shellType = Type.GetTypeFromProgID("WScript.Shell")
             ?? throw new InvalidOperationException("WScript.Shell unavailable");
         dynamic shell = Activator.CreateInstance(shellType)!;
-        dynamic shortcut = shell.CreateShortcut(Path.Combine(desktopDir, "ShortcutHook UI.lnk"));
+        var oldShortcutPath = Path.Combine(desktopDir, "ShortcutHook UI.lnk");
+        if (File.Exists(oldShortcutPath))
+            File.Delete(oldShortcutPath);
+        dynamic shortcut = shell.CreateShortcut(Path.Combine(desktopDir, "ShortcutHook.lnk"));
         shortcut.TargetPath = exePath;
         shortcut.WorkingDirectory = appRoot;
         shortcut.IconLocation = exePath;

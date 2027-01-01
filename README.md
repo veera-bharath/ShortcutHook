@@ -46,16 +46,14 @@ Organize hotkeys into profiles (e.g., Default, Coding, Gaming) and switch betwee
 
 ## ⬇️ Download & Getting Started
 
-Grab the latest **ShortcutHookUI.exe** directly or browse all available versions:
+Download the latest `ShortcutHook-Setup-<version>.exe` from the [releases page](https://github.com/veera-bharath/ShortcutHook/releases).
 
-* 🚀 **[Download v2.1.0 EXE](https://github.com/veera-bharath/ShortcutHook/releases/download/v2.1.0/ShortcutHookUI-2.1.0.exe)**
 * 📦 **[Browse Releases](https://github.com/veera-bharath/ShortcutHook/releases)**
 
-### Quick Setup:
-1. Run `ShortcutHookUI.exe`.
-2. The setup wizard appears on first launch — choose an app folder (default `C:\Tools\ShortcutHook`) and click **Finish Setup**.
-3. Configure your shortcuts — a **Save Changes** bar slides up at the bottom when you have unsaved edits.
-4. The daemon starts automatically whenever you save.
+### Installation:
+1. Run `ShortcutHook-Setup-<version>.exe`.
+2. Setup installs ShortcutHook for the current Windows user and preserves existing settings on upgrade.
+3. Launch ShortcutHook from the Start menu, configure your bindings, and save to apply changes.
 
 > [!NOTE]
 > **SmartScreen / Antivirus warnings**: The exe is currently unsigned. Windows SmartScreen may show "Windows protected your PC" on first launch — click **More info → Run anyway**. Your antivirus may also flag the background daemon, since it installs low-level keyboard/mouse hooks (a pattern shared with keyloggers, but used here only to detect your configured shortcuts). The source is fully open — review it or build from source yourself to verify.
@@ -68,9 +66,8 @@ Grab the latest **ShortcutHookUI.exe** directly or browse all available versions
 ### Install Layout
 | What | Where |
 |------|-------|
-| App (UI exe) | Your chosen folder (default `C:\Tools\ShortcutHook`) |
-| Daemon exe | Always `C:\Tools\ShortcutHook\ShortcutHookDaemon.exe` |
-| Config | `C:\Tools\ShortcutHook\shortcuts.json` |
+| UI and daemon executables | `%LOCALAPPDATA%\Programs\ShortcutHook` |
+| Config, signing key, log, and state | `%LOCALAPPDATA%\ShortcutHook` |
 
 ### Config Schema
 ```json
@@ -166,7 +163,7 @@ Requirements: Windows 10/11 · .NET 8 SDK
 cd ShortcutHookUI
 Publish.bat
 ```
-Output: `build\ShortcutHookUI.exe`
+Output: `build\ShortcutHook-Setup-<version>.exe`
 
 ---
 
