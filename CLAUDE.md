@@ -6,21 +6,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows-only shortcut-mapping tool. A background C# daemon exe installs a low-level mouse hook (`WH_MOUSE_LL`) *and* a low-level keyboard hook (`WH_KEYBOARD_LL`) and maps user-defined triggers (mouse gestures, keyboard combos, or process lifecycle events) to outputs: keyboard chords, shell-execute targets, shell commands, text expansion, horizontal scroll, pause/resume, or profile switches.
 
-Two-piece design: **daemon** is a self-contained .NET 8 console exe (`ShortcutHookDaemon.exe`); **settings UI** is a compiled .NET 8 WPF app distributed as a single-file self-contained `.exe`. Requires Windows 10/11. Neither exe has a runtime prerequisite — .NET 8 is bundled in both, and the daemon exe is embedded as a manifest resource inside the UI exe.
+Two-piece design: **daemon** is a self-contained .NET 8 executable (`ShortcutHookDaemon.exe`); **settings UI** is a .NET 8 WPF app distributed with a per-user Inno Setup installer. Requires Windows 10/11. Neither executable has a runtime prerequisite — .NET 8 is bundled in both.
 
 ## Commands
 
-- `build/ShortcutHookUI.exe` — launches the settings UI (WPF dark-mode settings panel).
-- `ShortcutHookUI/Publish.bat` — rebuilds the UI from source and drops a fresh `ShortcutHookUI.exe` into `build/`.
-- Log: `C:\Tools\ShortcutHook\ShortcutHook.log` (appended, UTF-8).
-- Config: `C:\Tools\ShortcutHook\shortcuts.json` (fixed path after install).
-
-No test harness. Verification is manual: run the daemon, perform the trigger, confirm the chord fires in a target app.
+- `.\ShortcutHookUI\Publish.bat` — publishes the UI and daemon, then builds `build\ShortcutHook-Setup-<version>.exe` (requires Inno Setup 6).
+- `dotnet restore ShortcutHook.sln`
+- `dotnet build ShortcutHook.sln -c Debug`
+- `dotnet test ShortcutHook.sln -c Debug --no-build`
+- Run one test class with `dotnet test ShortcutHook.Tests/ShortcutHook.Tests.csproj -c Debug --filter "FullyQualifiedName~TouchpadTests"`.
+- Config and log: `%LOCALAPPDATA%\ShortcutHook\shortcuts.json` and `%LOCALAPPDATA%\ShortcutHook\ShortcutHook.log`.
 
 ## Project Structure
 
-- `ShortcutHookDaemon/` — Pure C# daemon (`ShortcutHookDaemon.csproj`). Built first and embedded into the UI exe as a manifest resource (`ShortcutHookUI.Runtime.ShortcutHookDaemon.exe`) at publish time.
+- `ShortcutHookDaemon/` — Pure C# daemon (`ShortcutHookDaemon.csproj`).
 - `ShortcutHookUI/` — .NET 8 WPF project for the settings UI.
+- `ShortcutHook.Core/` — shared config, parsing, validation, security, and runtime path definitions.
+- `ShortcutHook.Tests/` — MSTest coverage for shared behavior and daemon config handling.
+- `installer/ShortcutHook.iss` — Inno Setup packaging and known-install migration.
 - `.github/workflows/release.yml` — CI pipeline; triggers on `v*.*.*` tag push, runs `dotnet publish`, signs via SignPath (gated until OSS approval), creates GitHub Release.
 - `build/` — Local build output (not tracked by Git; distributed via GitHub Releases).
 - `CLAUDE.md` — Project documentation and AI guidance.
@@ -29,9 +32,8 @@ No test harness. Verification is manual: run the daemon, perform the trigger, co
 
 | What | Where |
 |------|-------|
-| App (UI exe) | User-chosen folder (default `C:\Tools\ShortcutHook`) |
-| Daemon exe | Always `C:\Tools\ShortcutHook\ShortcutHookDaemon.exe` (fixed) |
-| Config | Always `C:\Tools\ShortcutHook\shortcuts.json` (fixed) |
+| UI and daemon executables | `%LOCALAPPDATA%\Programs\ShortcutHook` |
+| Config, signing key, log, and state | `%LOCALAPPDATA%\ShortcutHook` |
 | Registry | `HKCU\Software\ShortcutHook` — `AppInstallPath`, `SetupComplete` |
 
 ## Config schema
@@ -189,7 +191,7 @@ When firing a chord, `FireOutput` uses `GetAsyncKeyState` to read which modifier
 
 ## UI architecture
 
-`ShortcutHookUI/` is a .NET 8 WPF project. Build output: a single-file self-contained `ShortcutHookUI.exe` (68 MB, .NET 8 runtime bundled).
+`ShortcutHookUI/` is the .NET 8 WPF source project. Its single-file self-contained installed executable is `ShortcutHook.exe` (68 MB, .NET 8 runtime bundled).
 
 **Shell layout (900 × 700, `MinWidth=680`):**
 The window is structured as three zones inside a two-row outer `Grid`:
@@ -204,7 +206,7 @@ The window is structured as three zones inside a two-row outer `Grid`:
 - `ShortcutHookUI.csproj` — `net8.0-windows`, `UseWPF=true`, `UseWindowsForms=true` (needed for `FolderBrowserDialog`), `PublishSingleFile=true`, `SelfContained=true`, `RuntimeIdentifier=win-x64`. Embeds the built daemon exe as a manifest resource (`ShortcutHookUI.Runtime.ShortcutHookDaemon.exe`); the `BeforeBuild` target runs `dotnet publish` on `ShortcutHookDaemon.csproj` first and copies the output into `Resources/`.
 - `App.xaml` / `App.xaml.cs` — minimal WPF app shell.
 - `MainWindow.xaml` — all shared styles (`BtnPrimary`, `BtnGhost`, `DarkTB`, `DarkCB`, `Toggle`, `Card`, `SectionLabel`, `DarkCBItem`) and the main window layout. Keyboard/mouse row grids are constructed in code, not via item templates. Contains the top bar, sidebar profile list, binding accordions, conditional save bar, and overlay panels (`SetupRoot`, `SettingsRoot`). The startup-on-login toggle lives inside `SettingsMenuView` (first card).
-- `MainWindow.xaml.cs` — main window behavior. `_appRoot` tracks the user-chosen exe install folder (from registry). All config reads/writes use `InstallService.ScriptRoot` (fixed path). Key state: `_mouseRows`, `_kbdRows`, `_appTriggerRows`, `_setupComplete`, `_hasUnsavedChanges`, capture fields. `ActionKind` enum + `ActionLabels`/`ActionOrder` arrays drive the action-type picker in each chain item. `MarkDirty()` / `ClearDirty()` manage save-bar visibility.
+- `MainWindow.xaml.cs` — main window behavior. `_appRoot` tracks the installed executable folder (from registry). All config reads/writes use `InstallService.ScriptRoot` (`%LOCALAPPDATA%\ShortcutHook`). Key state: `_mouseRows`, `_kbdRows`, `_appTriggerRows`, `_setupComplete`, `_hasUnsavedChanges`, capture fields. `ActionKind` enum + `ActionLabels`/`ActionOrder` arrays drive the action-type picker in each chain item. `MarkDirty()` / `ClearDirty()` manage save-bar visibility.
 - `AboutWindow.xaml` / `AboutWindow.xaml.cs` — small dark modal showing app name, version (read from assembly), author (Veera Bharath), and a GitHub button.
 - `LogViewerWindow.xaml` / `LogViewerWindow.xaml.cs` — dark resizable window (680×520) that tails `ShortcutHook.log` (last 2000 lines) via `FileSystemWatcher`. Non-modal — stays open while editing bindings. Provides Open Log File, Open Folder, and Clear Log (with confirmation) actions. Opened from Settings → View Logs.
 - `Models.cs` — `AppEntry`, `BindingEntry` (includes `label`, `outputDelay`, `debounce`, `showToast`), `ConfigRoot` (includes `ignoredApps`, `activeProfile`, `profiles`), `MouseGestureDef`, `ParsedKey`, `Profile`.
@@ -216,13 +218,14 @@ The window is structured as three zones inside a two-row outer `Grid`:
 - `TriggerHelpers` — parse, canonicalize, validate shortcut, prefix-of detection. Recognizes all trigger prefixes including `launch:`, `exit:`, `app-focus:`, `app-blur:`. `ValidGestures` is the authoritative list of valid `mouse:` gesture names.
 - `ConfigService` — read/write `shortcuts.json` at `InstallService.ScriptRoot` via `System.Text.Json`. Key methods: `Read()`, `Write(config)`, `SetIgnoredApps(list)`, `SerializeBinding(entry)`, `ParseBinding(json)`, `AddBindingToActiveProfile(entry)`.
 - `InstallService` — install logic with split paths:
-  - `ScriptRoot` = `C:\Tools\ShortcutHook` (fixed constant, never changes)
-  - `DaemonPath` = `C:\Tools\ShortcutHook\ShortcutHookDaemon.exe` (derived from ScriptRoot)
+  - `ScriptRoot` = `%LOCALAPPDATA%\ShortcutHook` (user data, config, key, logs, and state)
+  - `ProgramRoot` = `%LOCALAPPDATA%\Programs\ShortcutHook` (installed executables)
+  - `DaemonPath` = `ProgramRoot\ShortcutHookDaemon.exe`
   - `ScriptPath` — deprecated alias for `DaemonPath`; kept for callers not yet updated
-  - `DefaultAppRoot` = `C:\Tools\ShortcutHook` (default, user can change)
-  - `Install(appRoot)` — extracts embedded daemon exe to ScriptRoot, copies UI exe to appRoot, writes default config if absent, saves appRoot to registry
+  - `DefaultAppRoot` = `ProgramRoot`
+  - `Install(appRoot)` — extracts the embedded daemon exe to ProgramRoot, copies UI exe to appRoot, writes config only if absent, and saves appRoot to registry
   - Registry key: `HKCU\Software\ShortcutHook`, values: `AppInstallPath`, `SetupComplete`
-  - `IsInstalled()` — checks daemon exe at ScriptRoot
+  - `IsInstalled()` — checks daemon exe at ProgramRoot
   - `IsAppInstalled(appRoot)` — checks UI exe at appRoot
   - `CreateStartMenuShortcut` / `CreateDesktopShortcut` — point to UI exe at appRoot
   - `LaunchInstalledApp` / `IsRunningFromInstalledLocation` — for post-setup relaunch
@@ -233,7 +236,7 @@ The window is structured as three zones inside a two-row outer `Grid`:
 **First-run setup flow:**
 - On launch, `UpdateSetupState()` checks `_setupComplete` + `IsInstalled()` + `IsAppInstalled(_appRoot)`.
 - If not fully set up, `SetupRoot` overlay is shown (covers the main UI).
-- Step 1: folder picker → `InstallService.Install(appRoot)`. Shows both paths read-only: App (chosen) and Daemon (`C:\Tools\ShortcutHook`).
+- Step 1: folder picker → `InstallService.Install(appRoot)`. Shows the app folder and the daemon path (`ProgramRoot`).
 - Steps 2 & 3: optional Start Menu / Desktop shortcuts.
 - Finish: `MarkSetupComplete()`, create shortcuts, relaunch from installed exe location if needed.
 
@@ -269,6 +272,6 @@ The window is structured as three zones inside a two-row outer `Grid`:
 - Adding a new output kind requires: a new nullable field on `ShortcutHook.Binding` (or a new `ChainStep` field), a new branch in `ExecuteBinding`/`ExecuteStep` (`HookEngine.cs`), a new parsing branch in `ConfigLoader.cs`, and UI-side support in `MainWindow.xaml.cs` (`ActionKind` enum + `ActionLabels`/`ActionOrder` arrays, a `SetChainItemOutput` branch, a `GetChainItemOutput` branch, and `DetectAction` disambiguation). `profile:` outputs skip all `ValidateShortcutOutput` guard blocks in the save flow.
 - The `ignoredApps` check sits in both `MouseCallback` and `KbdCallback`, after the `IsPaused` check and (in kbd) after the injected-event guard. It calls `GetForegroundWindow` → `GetWindowThreadProcessId` → `Process.GetProcessById`. This is safe inside a LL hook only because it's a fast in-process lookup; do not add any blocking I/O around it.
 - The UI's "Stop" kills the daemon process. Because `Start()` blocks in `GetMessage`, there is no graceful shutdown path — kill is the design. The `finally` releases the mutex but won't run on kill; the OS reclaims the mutex on process exit.
-- `InstallService.ScriptRoot` is a hardcoded constant (`C:\Tools\ShortcutHook`). The daemon exe and config always live here. The UI exe lives at `_appRoot` (user-chosen, stored in registry). Don't conflate the two.
+- `InstallService.ScriptRoot` is the per-user data path (`%LOCALAPPDATA%\ShortcutHook`); binaries live separately under `ProgramRoot`. Don't conflate the two.
 - When a keyboard combo is a strict prefix of a registered trigger but not itself registered (e.g. only `Ctrl+S+L` is bound, user types `Ctrl+S`), the shorter combo is swallowed while waiting for the longer one. If the longer key never comes, the swallowed key is **replayed** via `prefixSwallowed` tracking — so `Ctrl+S` still works. The replay fires on key-up and only if no binding fired during the wait.
 - Win-key bindings (`key:Win+X → open:...`): the synthetic Win-up that would normally clean up key state is deferred until the physical Win-up is swallowed. At that point a Ctrl-down/Win-up/Ctrl-up sequence is injected to release Win without triggering Start Menu (`releaseWinOnSuppress` flag). Never inject synthetic Win-up eagerly for `open:` bindings — it causes Start Menu to open.

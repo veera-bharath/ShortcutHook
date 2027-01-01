@@ -4,6 +4,7 @@ pushd "%~dp0"
 
 echo Stopping running instances...
 taskkill /F /IM ShortcutHookDaemon.exe >nul 2>&1
+taskkill /F /IM ShortcutHook.exe >nul 2>&1
 taskkill /F /IM ShortcutHookUI.exe >nul 2>&1
 timeout /t 1 /nobreak >nul 2>&1
 
@@ -14,20 +15,19 @@ copy /Y "..\ShortcutHookDaemon\bin\Release\net8.0-windows\win-x64\publish\Shortc
 
 echo Building ShortcutHookUI...
 dotnet publish -c Release -v minimal || goto :err
-copy /Y "bin\Release\net8.0-windows\win-x64\publish\ShortcutHookUI.exe" "..\build\ShortcutHookUI.exe" >nul || goto :err
+set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" (
+    echo Inno Setup 6 compiler (ISCC.exe) is required to build the installer.
+    goto :err
+)
+
+echo Building ShortcutHook setup installer...
+"%ISCC%" /DAppVersion=2.1.0 "..\installer\ShortcutHook.iss" || goto :err
 
 echo.
-echo Published: %~dp0..\build\ShortcutHookUI.exe
-echo.
-echo Installing daemon to %LOCALAPPDATA%\ShortcutHook\...
-if not exist "%LOCALAPPDATA%\ShortcutHook" mkdir "%LOCALAPPDATA%\ShortcutHook"
-copy /Y "..\ShortcutHookDaemon\bin\Release\net8.0-windows\win-x64\publish\ShortcutHookDaemon.exe" "%LOCALAPPDATA%\ShortcutHook\ShortcutHookDaemon.exe" >nul || goto :err
-echo Installed: %LOCALAPPDATA%\ShortcutHook\ShortcutHookDaemon.exe
-if exist "%LOCALAPPDATA%\ShortcutHook\ShortcutHook.ps1" del /F /Q "%LOCALAPPDATA%\ShortcutHook\ShortcutHook.ps1" && echo Removed stale: ShortcutHook.ps1
-if exist "%LOCALAPPDATA%\ShortcutHook\install.cmd"      del /F /Q "%LOCALAPPDATA%\ShortcutHook\install.cmd"      && echo Removed stale: install.cmd
-echo.
-echo Launching new build...
-start "" "..\build\ShortcutHookUI.exe"
+echo Published: %~dp0..\build\ShortcutHook-Setup-2.1.0.exe
 popd
 exit /b 0
 :err

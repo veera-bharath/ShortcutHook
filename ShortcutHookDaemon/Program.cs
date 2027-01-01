@@ -4,12 +4,15 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using ShortcutHookDaemon;
+using ShortcutHookCore.Runtime;
 using ConfigRoot = ShortcutHookCore.Models.ConfigRoot;
 
-var logPath    = Path.Combine(AppContext.BaseDirectory, "ShortcutHook.log");
-var configPath = Path.Combine(AppContext.BaseDirectory, "shortcuts.json");
+var dataRoot = ShortcutHookPaths.UserDataRoot;
+Directory.CreateDirectory(dataRoot);
+var logPath    = Path.Combine(dataRoot, "ShortcutHook.log");
+var configPath = Path.Combine(dataRoot, "shortcuts.json");
 
-ShortcutHook.PauseStatePath = Path.Combine(AppContext.BaseDirectory, "pause.state");
+ShortcutHook.PauseStatePath = Path.Combine(dataRoot, "pause.state");
 
 void Log(string msg)
 {
