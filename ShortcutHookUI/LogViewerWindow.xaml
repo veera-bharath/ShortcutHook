@@ -5,7 +5,7 @@
         MinWidth="480" MinHeight="320"
         WindowStartupLocation="CenterOwner"
         Background="#111111" FontFamily="Segoe UI"
-        Icon="pack://application:,,,/Assets/ShortcutHook.ico"
+        Icon="pack://application:,,,/Assets/ShortcutHook.png"
         Closed="Window_Closed">
     <Window.Resources>
 
